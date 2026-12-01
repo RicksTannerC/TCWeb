@@ -40,10 +40,11 @@
 
     <div class="g-well c-stack">
       <h2 class="c-label">Default sizes</h2>
-      <p class="g-muted g-small">One size per line, as <code>label, width, height</code> in inches (width and height are optional).
+      <p class="g-muted g-small">One size per line, as <code>label, length, width</code> in inches (length and width are optional).
+        A table copied in that order can be pasted straight in. The label must be the size name Printful uses (S, M, L, XL, 2XL).
         These are copied onto each new listing and shown inline in the size dropdown.</p>
       <div class="g-field"><label for="sizes">Sizes</label>
-        <textarea class="g-input" id="sizes" name="sizes" rows="7" spellcheck="false" placeholder="S, 18, 28&#10;M, 20, 29&#10;L, 22, 30">{{ form.sizes }}</textarea></div>
+        <textarea class="g-input" id="sizes" name="sizes" rows="7" spellcheck="false" placeholder="S, 28, 18&#10;M, 29, 20&#10;L, 30, 22">{{ form.sizes }}</textarea></div>
     </div>
 
     <details class="g-well c-stack" {% if form.printful_blueprint_id %}open{% endif %} x-data="{ label: '{{ form.printful_blueprint_name|default:''|escapejs }}' }">

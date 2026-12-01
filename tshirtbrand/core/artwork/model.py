@@ -60,6 +60,12 @@ def plan_layout(scale_pct, position, area=DEFAULT_PRINT_AREA, aspect=1.0):
     clamped to 25..100. The box is kept inside the area: a print can't hang off the shirt."""
     if scale_pct >= MAX_SCALE_PCT and position == CENTER:
         return None
+    return plan_box(scale_pct, position, area, aspect)
+
+
+def plan_box(scale_pct, position, area=DEFAULT_PRINT_AREA, aspect=1.0):
+    """Like plan_layout, but always answers with the box (a full-size centred print gets the largest box of the
+    art's shape that fits the area). For a mockup, which is drawn from the box."""
     cx, cy = POSITION_OFFSETS.get(position, (0.5, 0.5))
     scale = max(MIN_SCALE_PCT, min(MAX_SCALE_PCT, scale_pct)) / 100
     area_w, area_h = (int(area[0]), int(area[1])) if area else DEFAULT_PRINT_AREA

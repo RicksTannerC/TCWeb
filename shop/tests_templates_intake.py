@@ -53,8 +53,8 @@ class SlugTests(TestCase):
 
 
 class ParseSizesTests(TestCase):
-    def test_parses_label_width_height(self):
-        sizes, err = parse_sizes("S, 18, 28\nM, 20.5, 29\n\nOne size")
+    def test_parses_label_length_width(self):
+        sizes, err = parse_sizes("S, 28, 18\nM, 29, 20.5\n\nOne size")
         self.assertIsNone(err)
         self.assertEqual(sizes, [
             {"label": "S", "width_in": 18, "height_in": 28},
@@ -63,15 +63,26 @@ class ParseSizesTests(TestCase):
         ])
 
     def test_round_trips(self):
-        text = "S, 18, 28\nM, 20.5, 29"
+        text = "S, 28, 18\nM, 29, 20.5\nL, 30\nXL, , 24\nOne size"
         sizes, _ = parse_sizes(text)
         self.assertEqual(format_sizes(sizes), text)
+
+    def test_a_width_without_a_length_keeps_its_place(self):
+        sizes, _ = parse_sizes("XL, , 24")
+        self.assertEqual(sizes, [{"label": "XL", "width_in": 24}])
+
+    def test_saving_a_template_again_repairs_sizes_stored_as_whole_pasted_rows(self):
+        stored = [{"label": "S\t28\t18"}, {"label": "M\t29\t20"}]
+        sizes, err = parse_sizes(format_sizes(stored))
+        self.assertIsNone(err)
+        self.assertEqual(sizes, [{"label": "S", "height_in": 28, "width_in": 18},
+                                 {"label": "M", "height_in": 29, "width_in": 20}])
 
     def test_rejects_bad_input_with_a_helpful_message(self):
         for text, fragment in [
             ("", "at least one size"),
             ("M, wide, 29", "isn't a number"),
-            ("M, 20, 29, 5", "label, width, height"),
+            ("M, 29, 20, 5", "label, length, width"),
             ("M, 20\nm, 21", "same label"),
             ("M, -3", "between 0 and 1000"),
             ("A" * 17 + ", 1", "16 characters"),
@@ -255,7 +266,7 @@ class TemplateDashboardTests(TestCase):
 
     def form(self, **over):
         data = {"name": "Standard tee", "product_type": "tee", "base_cost": "11.00", "shipping_est": "5.00",
-                "sizes": "S, 18, 28\nM, 20, 29", "print_placement": "front"}
+                "sizes": "S, 28, 18\nM, 29, 20", "print_placement": "front"}
         data.update(over)
         return data
 
@@ -310,7 +321,7 @@ class TemplateDashboardTests(TestCase):
         self.assertRedirects(r, "/manage/catalogue/setup/#templates", fetch_redirect_response=False)
         t.refresh_from_db()
         self.assertEqual(t.base_cost, Decimal("12.50"))
-        self.assertContains(self.c.get(f"/manage/templates/{t.pk}/"), "S, 18, 28")
+        self.assertContains(self.c.get(f"/manage/templates/{t.pk}/"), "S, 28, 18")
 
     def test_editing_a_template_does_not_touch_existing_listings(self):
         t = ProductTemplate.objects.create(name="Tee", product_type="tee", base_cost=Decimal("11"), shipping_est=Decimal("5"), default_sizes=TEE_SIZES)

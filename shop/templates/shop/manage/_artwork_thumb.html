@@ -1,0 +1,7 @@
+{% if design.artwork %}
+  <a class="c-art" href="{% url 'shop:manage_design_artwork' design.pk %}" target="_blank" rel="noopener" title="Open the full file">
+    <img src="{% url 'shop:manage_design_artwork' design.pk %}?v={{ design.artwork_version }}" alt="The artwork for {{ what }}: {{ design.title }}" loading="lazy" />
+  </a>
+{% else %}
+  <span class="g-muted g-small">No artwork file yet for {{ what }}.</span>
+{% endif %}

@@ -11,6 +11,65 @@ pointing at the commit(s) that carry it.
 
 ---
 
+## 2026-12-01 — Front and back mockups from Printful, and the artwork shown in its tiles (not deployed)
+
+- **What:** (1) The listing editor has a **Mockups: front and back** section with a **Draw mockups** button. It asks
+  Printful's mockup generator to draw every print area on the shirt in the listing's color, then checks on its own every
+  15 seconds (up to 8 times) and shows the pictures, front first. It needs no product on Printful, so it works before a
+  first send, and it is drawn from the placement, size and position set on the listing. (2) The pictures are kept on the
+  listing with when they were drawn and a fingerprint of what they show, so a change to the shirt, color, a print or its
+  artwork flags them **out of date**. (3) The **Artwork** tile and each **additional print area** tile now show the
+  artwork file itself (on a light checkered ground, so a transparent or white design reads), through the existing
+  private, staff-only artwork view.
+- **Why:** the "How it looks on Printful" panel can only show what Printful stores with a product, which is one picture
+  of the front. The owner wanted the back, on the shirt, and wanted to see the artwork where it is edited.
+- **How:** new supplier-port calls `start_mockups` and `read_mockups` (neutral `MockupResult`), the Printful adapter and
+  client speak its mockup generator (`create-task`, `task`), the in-memory supplier answers too, and
+  `ProductDesk.start_mockups`/`check_mockups` match the blank afresh (so a changed color is not drawn in the old one) and
+  keep the result. Unlike a store product, the generator honours each file's position, so every file is sent with its
+  box: a positioned raster print is already a whole-area file, a plain one is fitted to the area, an SVG goes with its
+  box. New `core.artwork.plan_box` gives that box. A job key is only ever plain characters before it goes into a request.
+- **Data:** one new column, `Listing.printful_mockups` (migration `0020`, empty by default). Nothing else is rewritten.
+- **Files:** `tshirtbrand/core/fulfilment/{model,ports,api}.py`, `core/catalogue/{model,ports,usecases}.py`,
+  `core/artwork/{model,api}.py`, `adapters/suppliers/{printful/client,printful/supplier,memory/supplier}.py`,
+  `adapters/persistence/django_orm/listings.py`, `shop/{models,supplier_bridge,listing_sync}.py`,
+  `shop/migrations/0020_listing_printful_mockups.py`, `entrypoints/console/{listings,urls}.py`, templates
+  `listing_edit.html`, `_mockup_panel.html`, `_artwork_thumb.html`, and `console.css`.
+- **Verified:** new tests for the wire format (positions, front then back, only https images, hostile job keys, the key
+  as a query parameter), the use cases, the boxes, the stored values and the out-of-date check, the panel's states
+  (drawing, done, still drawing, gave up, failed, refused) and the editor tiles; full suite 882 tests OK. Checked in
+  the browser against a scratch database with the canned supplier: the panel drew, checked again by itself and showed
+  front and back; the artwork tiles showed both files. **Not checked against Printful itself**: nothing in this change
+  has contacted it. The first real press of Draw mockups is the first real test (Printful limits how often mockups can
+  be asked for, and its picture links are kept only for a while; both are reported on the page, not hidden).
+- **Deploy note:** needs `migrate` (adds the column), `collectstatic` (the stylesheet changed) and a restart.
+- **Follow-ups:** the mockups are not yet offered as shop images; they could feed the Imagery section later.
+
+---
+
+## 2026-11-27 — Sizes paste as length then width; messages name what is actually wrong (not deployed until a restart)
+
+- **What:** (1) The template's Sizes box now reads `label, length, width` (it was width first), so a size table copied
+  with length before width pastes as it is. Stored fields are unchanged (`height_in` is the length, `width_in` the
+  width). (2) When sizes don't match Printful, the message says whether the color or the size names are wrong and names
+  the sizes; it used to blame the color either way. A listing with no sizes says so. (3) Messages that still named the
+  removed buttons (Match sizes, Re-send, Refresh sizes) now name the one Printful button.
+- **Why:** the owner's Bella + Canvas template had been saved before tab-separated pastes parsed (fixed 2026-10-28),
+  so its sizes were whole rows such as `S 28 18` and matched nothing. The 10-28 fix did not repair saved data.
+- **Data (live database):** the owner corrected the template in the console. After a verified backup
+  (`2026-11-27_192057`), the four sizes on the one draft listing made from it were corrected by script, with approval, to
+  S/M/L/XL with their length and width. No orders referenced the listing.
+- **Files:** `tshirtbrand/entrypoints/console/catalogue_setup.py` (`parse_sizes`, `format_sizes`), `listings.py`
+  (`_match_sizes` and messages), `shop/supplier_bridge.py`, templates `template_edit.html`, `listing_edit.html`.
+- **Verified:** full suite; new tests for the paste order, repairing an old row by saving again, and both messages.
+  Nothing contacted Printful.
+- **Deploy note:** restart the site; no migration and no `collectstatic`. Until then the Sizes box still reads width
+  first.
+- **Follow-ups:** if Printful makes a product but its size ids can't be read back, the only fix in the console is
+  "Rebuild on Printful", which makes another product. A read-only "read the ids again" would avoid that.
+
+---
+
 ## 2026-11-18 — Console redesign, phases 3 to 5: orders, money, content, setup, sign-in step, cleanup (nothing deployed)
 
 - **What:** the rest of the console is in the glass look. Orders: the queue, and the order page with the approval first

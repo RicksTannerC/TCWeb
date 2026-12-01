@@ -3,7 +3,7 @@
 from django.utils import timezone
 
 from shop.models import Listing
-from shop.supplier_bridge import print_files_for
+from shop.supplier_bridge import mockup_files_for, print_files_for
 from tshirtbrand.core.catalogue.api import ListingView, SizeView, Version
 
 
@@ -23,10 +23,23 @@ class DjangoListingRepository:
                                  variant_id=s.printful_variant_id or "") for s in listing.sizes.all()),
             version=Version(listing.version_whole, listing.version_front, listing.version_back),
             changes=listing.changes_since_sent(),
+            catalog_id=listing.template.printful_blueprint_id or "",
         )
 
     def print_files(self, listing_id):
         return print_files_for(self._get(listing_id))
+
+    def mockup_files(self, listing_id):
+        return mockup_files_for(self._get(listing_id))
+
+    def store_mockups(self, listing_id, mockups):
+        listing = self._get(listing_id)
+        listing.printful_mockups = {
+            "images": [{"label": p.label, "url": p.url} for p in mockups],
+            "drawn": timezone.now().isoformat(),
+            "for": listing.mockup_signature(),
+        }
+        listing.save(update_fields=["printful_mockups"])
 
     def set_product(self, listing_id, product_id):
         listing = self._get(listing_id)

@@ -114,7 +114,7 @@ class LineTests(TestCase):
 
     def test_no_variant_id_raises_a_clear_error(self):
         order = make_order(variant_id="")
-        with self.assertRaisesMessage(SupplierError, "Match sizes"):
+        with self.assertRaisesMessage(SupplierError, "press its Printful button"):
             line_for(order.items.get())
 
 
@@ -140,7 +140,7 @@ class ApproveTests(TestCase):
         fulfillment.approve_and_submit(order)
         order.refresh_from_db()
         self.assertEqual(order.status, OrderStatus.APPROVED)
-        self.assertIn("Match sizes", order.curator_note)
+        self.assertIn("press its Printful button", order.curator_note)
         self.assertEqual(order.fulfillments.get().status, "problem")
 
 

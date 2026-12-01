@@ -136,7 +136,7 @@ class SendWarnsViewTests(TestCase):
         listing = make_listing()
         page = self.post(listing, summary_client(read_back_error="down"))
         self.assertContains(page, "weren&#x27;t read back for: M, L")
-        self.assertContains(page, "Refresh sizes from Printful")
+        self.assertContains(page, "Rebuild on Printful")
 
     def test_no_warning_when_every_size_got_its_id(self):
         listing = make_listing()

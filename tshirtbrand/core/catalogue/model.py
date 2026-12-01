@@ -138,6 +138,7 @@ class ListingView:
     sizes: tuple                   # SizeView, ...
     version: Version = Version()   # the build the supplier's product currently is
     changes: tuple = ()            # what differs from that build: "whole", "front", "back"
+    catalog_id: str = ""           # the supplier's blank (shirt model) this listing is printed on, "" when none chosen
 
     @property
     def is_connected(self):

@@ -35,7 +35,7 @@ from shop.orders import OrderItem
 from shop.storage import get_private_storage
 from tshirtbrand.bootstrap import get_image_tool, get_supplier
 from tshirtbrand.core.catalogue.api import Version, next_version, product_name
-from tshirtbrand.core.fulfilment.api import SupplierError
+from tshirtbrand.core.fulfilment.api import MOCKUP_FAILED, MOCKUP_WORKING, SupplierError
 
 logger = logging.getLogger(__name__)
 
@@ -365,7 +365,8 @@ def listing_edit(request, pk):
                 request,
                 f"Changed the shirt to {listing.template.name}. Base cost and shipping were set to that template's "
                 f"estimates (${listing.base_cost} + ${listing.shipping_est}); the retail price was left alone. "
-                "Pick its color, match sizes, then Re-send to Printful — nothing has changed on Printful yet.")
+                "Pick its color and save, then use the Printful button at the top (it matches the sizes itself). "
+                "Nothing has changed on Printful yet.")
         else:
             messages.success(request, "Saved.")
         return redirect("shop:manage_listing_edit", pk=pk)
@@ -431,8 +432,9 @@ def _warn_if_sizes_lack_ids(request, listing):
     if blank:
         messages.warning(
             request,
-            f"Sent, but Printful's size ids weren't read back for: {', '.join(blank)}. Use \u201cRefresh sizes "
-            "from Printful\u201d on this page before taking orders for this listing.")
+            f"Sent, but Printful's size ids weren't read back for: {', '.join(blank)}. Before taking orders for this "
+            "listing, press \u201cRebuild on Printful\u201d on this page. That makes another new product, so delete "
+            "this one in Printful afterwards.")
 
 
 @staff_member_required
@@ -593,7 +595,7 @@ def listing_replace_artwork(request, pk):
         request,
         "Artwork replaced."
         + (f" This design is shared with {others} other listing{'s' if others != 1 else ''}, which now use the new file too." if others else "")
-        + (" Printful still has the old file: Match sizes, then Re-send to Printful." if listing.is_connected else ""))
+        + (" Printful still has the old file: press “Update Printful” to send the new one." if listing.is_connected else ""))
     return back
 
 
@@ -627,7 +629,7 @@ def listing_print_replace_artwork(request, pk, print_pk):
     messages.success(
         request,
         f"{label} print artwork replaced."
-        + (" Printful still has the old file: Match sizes, then Re-send to Printful." if p.listing.is_connected else ""))
+        + (" Printful still has the old file: press “Update Printful” to send the new one." if p.listing.is_connected else ""))
     return back
 
 
@@ -747,10 +749,13 @@ def _match_sizes(request, listing):
         )
         return False
     if not listing.color:
-        messages.error(request, "Set this listing's color first, then match sizes.")
+        messages.error(request, "Set this listing's color first, then save and try again.")
         return False
 
     sizes = list(listing.sizes.all())
+    if not sizes:
+        messages.error(request, "This listing has no sizes, so there is nothing to match.")
+        return False
     try:
         matches, unmatched, available_colors = listing_sync.match_variants(
             blueprint_id, listing.color, [s.label for s in sizes])
@@ -763,22 +768,28 @@ def _match_sizes(request, listing):
             s.printful_catalog_variant_id = matches[s.label]
             s.save(update_fields=["printful_catalog_variant_id"])
 
-    if matches and not unmatched:
+    if not unmatched:
         messages.success(request, f"Matched all {len(matches)} size(s) to Printful variants.")
-    elif matches:
-        messages.warning(
-            request,
-            f"Matched {len(matches)} size(s); couldn't match: {', '.join(unmatched)}. "
-            f"Check the size label spelling, or the listing's color against what Printful has: "
-            f"{', '.join(available_colors) or 'nothing found'}.",
-        )
-    else:
+        return True
+
+    # say which half is wrong: the color, or the size names
+    if listing.color.strip().lower() not in {c.strip().lower() for c in available_colors}:
         messages.error(
             request,
-            f"No sizes matched color “{listing.color}”. Printful has these colors "
-            f"for this product: {', '.join(available_colors) or 'none found'}.",
+            f"Printful has no color “{listing.color}” for this product. It has: "
+            f"{', '.join(available_colors) or 'none found'}.",
         )
-    return bool(matches) and not unmatched
+        return False
+    names = ", ".join(f"“{' '.join(label.split())}”" for label in unmatched)   # shows stray tabs as spaces
+    problem = (
+        f"Printful has the color “{listing.color}”, but no size in it called {names}. Printful uses names like "
+        "S, M, L, XL and 2XL. A listing keeps the size names it was created with, so if the template's sizes are "
+        "wrong, correct them there and create the listing again.")
+    if matches:
+        messages.warning(request, f"Matched {len(matches)} size(s). {problem}")
+    else:
+        messages.error(request, problem)
+    return False
 
 
 @staff_member_required
@@ -857,6 +868,45 @@ def listing_preview_panel(request, pk):
     waiting = n + 1 if (not found and not error and request.GET.get("wait") and n < 5) else 0
     return render(request, "shop/manage/_preview_panel.html", {
         "listing": listing, "waiting": waiting, "error": error, "checked": True,
+    })
+
+
+MOCKUP_CHECKS = 8   # how many times (15 seconds apart) the panel asks whether the mockups are drawn
+
+
+@staff_member_required
+@require_POST
+def listing_mockup_panel(request, pk):
+    """Printful's mockups of the art on the shirt, front and back, returned for htmx to swap in.
+
+    Posted with no `task`, it asks Printful to draw them (a real outbound call, made only on this press) and the
+    panel then asks again on its own, with the job's key, until they are drawn. Needs no product on Printful,
+    so it works before a first send."""
+    listing = get_object_or_404(Listing.objects.select_related("template", "design"), pk=pk)
+    task = request.GET.get("task", "")
+    try:
+        n = max(0, int(request.GET.get("n", "0")))
+    except ValueError:
+        n = 0
+    error, working = "", 0
+    try:
+        if not task:
+            task, working = listing_sync.start_mockups(listing), 1
+        else:
+            result = listing_sync.check_mockups(listing, task)
+            if result.state == MOCKUP_WORKING:
+                if n < MOCKUP_CHECKS:
+                    working = n + 1
+                else:
+                    task, error = "", "Printful is taking a long time to draw them. Press Draw mockups to try again."
+            elif result.state == MOCKUP_FAILED:
+                task, error = "", result.reason
+            else:
+                task = ""
+    except SupplierError as exc:
+        task, error = "", str(exc)
+    return render(request, "shop/manage/_mockup_panel.html", {
+        "listing": listing, "task": task, "working": working, "error": error,
     })
 
 

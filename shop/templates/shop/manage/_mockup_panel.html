@@ -1,0 +1,27 @@
+<div id="c-mockups"{% if working %} hx-post="{% url 'shop:manage_listing_mockup_panel' listing.pk %}?task={{ task|urlencode }}&amp;n={{ working }}" hx-trigger="load delay:15s" hx-swap="outerHTML"{% endif %}>
+  {% if listing.mockup_images %}
+    <div class="c-previews">
+      {% for p in listing.mockup_images %}
+        <figure class="c-preview">
+          <a href="{{ p.url }}" target="_blank" rel="noopener noreferrer"><img src="{{ p.url }}" alt="Printful's mockup: {{ p.label }}" loading="lazy" referrerpolicy="no-referrer" /></a>
+          <figcaption class="g-muted g-small">{{ p.label }}</figcaption>
+        </figure>
+      {% endfor %}
+    </div>
+    {% if listing.mockups_out_of_date %}
+      <div class="g-banner is-warn">These were drawn before the shirt, color or a print changed. Draw them again to see the change.</div>
+    {% endif %}
+    <p class="g-muted g-small">Drawn by Printful{% if listing.mockups_drawn %} {{ listing.mockups_drawn|date:"M j, g:i a" }}{% endif %}, from the
+      artwork and placement you have set here, on the sizes' color. Printful keeps these pictures only for a while: if one
+      goes blank, draw them again.</p>
+  {% elif working %}
+    <p class="g-muted">Printful is drawing the mockups. This checks again by itself every 15 seconds.</p>
+  {% else %}
+    <p class="g-muted">Not drawn yet. This shows the front and the back on the shirt, from the artwork and placement set below,
+      without sending anything to Printful as a product.</p>
+  {% endif %}
+  {% if working and listing.mockup_images %}<p class="g-muted g-small">Drawing new ones&hellip;</p>{% endif %}
+  {% if error %}<div class="g-banner" role="alert">{{ error }}</div>{% endif %}
+  <button type="button" class="g-btn g-btn-secondary" hx-post="{% url 'shop:manage_listing_mockup_panel' listing.pk %}" hx-target="#c-mockups" hx-swap="outerHTML"{% if working %} disabled{% endif %}>Draw mockups</button>
+  <span class="g-muted g-small">A call to Printful, made only when you press this.</span>
+</div>

@@ -64,6 +64,13 @@ class RealPrintful:
     def get_sync_product(self, product_id):
         return self._get(f"/store/products/{product_id}")
 
+    # --- mockups (drawn a little after they are asked for) ---
+    def create_mockup_task(self, blueprint_id, payload):
+        return self._post(f"/mockup-generator/create-task/{blueprint_id}", payload)
+
+    def get_mockup_task(self, task_key):
+        return self._get("/mockup-generator/task", task_key=task_key)
+
     # --- orders ---
     def create_order(self, payload, confirm=False):
         return self._post(f"/orders?confirm={'1' if confirm else '0'}", payload)
@@ -151,6 +158,17 @@ class MockPrintful:
                 {"placement": "front", "mockup_url": f"https://example.invalid/mockup/{pid}.png"}
             ],
         }
+
+    def create_mockup_task(self, blueprint_id, payload):
+        placements = [f.get("placement", "") for f in payload.get("files", [])]
+        return {"task_key": f"gt-mock-{_fake_id('mockup', blueprint_id, *placements)}", "status": "pending",
+                "placements": placements}
+
+    def get_mockup_task(self, task_key):
+        # the canned job remembers nothing, so it always answers for a front and a back
+        return {"task_key": task_key, "status": "completed", "mockups": [
+            {"placement": p, "variant_ids": [], "mockup_url": f"https://example.invalid/mockup/{task_key}/{p}.jpg"}
+            for p in ("front", "back")]}
 
     def create_order(self, payload, confirm=False):
         ref = payload.get("external_id", "order")

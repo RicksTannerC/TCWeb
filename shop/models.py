@@ -36,6 +36,15 @@ def unique_slug(model, text, *, pk=None, max_length=140, fallback="item"):
     return candidate
 
 
+def _real_images(entries):
+    """The {"label", "url"} entries of a stored list that really are images (an old read can hold the bare CDN
+    host Printful sends as a thumbnail before it has drawn one)."""
+    from urllib.parse import urlsplit
+
+    return [p for p in entries or []
+            if isinstance(p, dict) and urlsplit(str(p.get("url", ""))).path.strip("/")]
+
+
 class ProductType(models.TextChoices):
     TEE = "tee", "T-shirt"
     STICKER = "sticker", "Sticker"
@@ -338,6 +347,9 @@ class Listing(models.Model):
     # [{"label": ..., "url": "https://..."}]. For checking placement/size/colour before listing.
     printful_preview = models.JSONField(default=list, blank=True)
     printful_preview_checked = models.DateTimeField(null=True, blank=True)
+    # Printful's mockups of the art on the shirt, front and back, drawn on request (no product needed):
+    # {"images": [{"label", "url"}], "drawn": ISO time, "for": fingerprint of what was drawn}. See mockup_signature().
+    printful_mockups = models.JSONField(default=dict, blank=True)
 
     # Simple, curator-editable positioning within the template's placement
     # area (front/back/etc. — see ProductTemplate.print_placement). Not
@@ -438,10 +450,36 @@ class Listing(models.Model):
     def preview_images(self):
         """The stored Printful preview, without entries that aren't really images (an old read can
         hold the bare CDN host Printful sends as a thumbnail before it has drawn one)."""
-        from urllib.parse import urlsplit
+        return _real_images(self.printful_preview)
 
-        return [p for p in self.printful_preview or []
-                if isinstance(p, dict) and urlsplit(str(p.get("url", ""))).path.strip("/")]
+    @property
+    def mockup_images(self):
+        """The stored Printful mockups (front first), as {"label", "url"}."""
+        stored = self.printful_mockups if isinstance(self.printful_mockups, dict) else {}
+        return _real_images(stored.get("images"))
+
+    def mockup_signature(self):
+        """A short fingerprint of what a mockup shows: the shirt, its color, and every print area (placement, size,
+        position, artwork). Different now from when they were drawn means they are out of date."""
+        import hashlib
+
+        text = f"{self.template.printful_blueprint_id}|{self.color}|{self.print_signature()}"
+        return hashlib.sha1(text.encode()).hexdigest()[:16]
+
+    @property
+    def mockups_out_of_date(self):
+        stored = self.printful_mockups if isinstance(self.printful_mockups, dict) else {}
+        return bool(self.mockup_images) and stored.get("for") != self.mockup_signature()
+
+    @property
+    def mockups_drawn(self):
+        from django.utils.dateparse import parse_datetime
+
+        stored = self.printful_mockups if isinstance(self.printful_mockups, dict) else {}
+        try:
+            return parse_datetime(str(stored.get("drawn") or ""))
+        except ValueError:
+            return None
 
     @property
     def printful_sent_state_unknown(self):
@@ -461,16 +499,19 @@ class Listing(models.Model):
         Only a positioned print needs them, so the common centred full-size case makes no lookup."""
         if scale_pct >= 100 and position == PrintPosition.CENTER:
             return None
+        return artwork.plan_layout(scale_pct, position, area=self.print_area_size(placement),
+                                   aspect=design.artwork_aspect())
+
+    def print_area_size(self, placement):
+        """(width, height) in pixels of this shirt's print area for a placement; the usual size when the supplier
+        can't say."""
         from tshirtbrand.bootstrap import get_supplier
 
         try:
             found = get_supplier().print_area(self.template.printful_blueprint_id, placement)
         except Exception:  # noqa: BLE001 - a failed lookup must never block a send
             found = None
-        return artwork.plan_layout(
-            scale_pct, position,
-            area=(found.width, found.height) if found else artwork.DEFAULT_PRINT_AREA,
-            aspect=design.artwork_aspect())
+        return (found.width, found.height) if found else artwork.DEFAULT_PRINT_AREA
 
     @property
     def extra_prints(self):

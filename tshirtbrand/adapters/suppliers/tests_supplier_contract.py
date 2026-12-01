@@ -14,8 +14,9 @@ from tshirtbrand.adapters.suppliers.memory.supplier import MemorySupplier
 from tshirtbrand.adapters.suppliers.printful.client import MockPrintful, RealPrintful
 from tshirtbrand.adapters.suppliers.printful.supplier import PrintfulSupplier
 from tshirtbrand.core.fulfilment.api import (
-    CatalogProduct, ColorOption, OrderLine, OrderRequest, PrintArea, PrintFile, ProductRecord, ProductSpec,
-    Recipient, SizeMatch, SubmittedOrder, SupplierError, SupplierEvent, VariantSpec,
+    MOCKUP_DONE, MOCKUP_FAILED, MOCKUP_WORKING, CatalogProduct, ColorOption, MockupResult, OrderLine, OrderRequest,
+    PrintArea, PrintBox, PrintFile, Preview, ProductRecord, ProductSpec, Recipient, SizeMatch, SubmittedOrder,
+    SupplierError, SupplierEvent, VariantSpec,
 )
 
 
@@ -36,6 +37,10 @@ def fake_printful_transport():
             result = mock.create_sync_product(body)
         elif method == "GET" and path.startswith("/store/products/"):
             result = mock.get_sync_product(path.rsplit("/", 1)[1])
+        elif method == "POST" and path.startswith("/mockup-generator/create-task/"):
+            result = mock.create_mockup_task(int(path.rsplit("/", 1)[1]), body)
+        elif method == "GET" and path == "/mockup-generator/task":
+            result = mock.get_mockup_task(request.url.params["task_key"])
         elif method == "POST" and path == "/orders":
             result = mock.create_order(body, confirm=True)
         elif method == "DELETE" and path.startswith("/orders/"):
@@ -137,6 +142,24 @@ class SupplierContract:
             self.assertIsInstance(v.size, str)
         self.assertLessEqual(len(read.previews), 6)
         self.assertTrue(all(p.url.startswith("https://") for p in read.previews))
+
+    # --- mockups
+    def mockup_files(self):
+        box = PrintBox(1800, 2400, 0, 0, 1800, 2400)
+        return (PrintFile("back", "https://art.example.test/b.png", box), PrintFile("front", "https://art.example.test/f.png", box))
+
+    def test_mockups_are_asked_for_and_come_back_front_first(self):
+        key = self.supplier.start_mockups(self.catalog_id, "4011", self.mockup_files())
+        self.assertTrue(key and isinstance(key, str))
+        result = self.supplier.read_mockups(key)
+        self.assertIsInstance(result, MockupResult)
+        self.assertEqual(result.state, MOCKUP_DONE)
+        self.assertEqual([p.label for p in result.images][:2], ["Front", "Back"])
+        self.assertTrue(all(isinstance(p, Preview) and p.url.startswith("https://") for p in result.images))
+
+    def test_nothing_to_draw_is_refused(self):
+        with self.assertRaises(SupplierError):
+            self.supplier.start_mockups(self.catalog_id, "4011", ())
 
     # --- orders
     def order(self, ref="TTS-1-1"):
@@ -308,6 +331,101 @@ class PrintfulWireFormat(SimpleTestCase):
         rec = PrintfulSupplier(Rich()).get_product("7", "White")
         self.assertEqual([(p.label, p.url) for p in rec.previews], [("White", "https://i.test/white.png")])
         self.assertEqual([(v.id, v.size, v.color) for v in rec.variants], [("1", "M", "Black"), ("2", "M", "White")])
+
+    def test_a_mockup_job_is_asked_for_with_every_file_and_its_position(self):
+        sent = []
+
+        class Spy(MockPrintful):
+            def create_mockup_task(self, blueprint_id, payload):
+                sent.append((blueprint_id, payload))
+                return {"task_key": "gt-123", "status": "pending"}
+
+        key = PrintfulSupplier(Spy()).start_mockups("71", "4011", (
+            PrintFile("front", "https://a.test/f.png", PrintBox(1800, 2400, 0, 0, 1800, 2400)),
+            PrintFile("back", "https://a.test/b.png", PrintBox(1800, 2400, 600, 100, 600, 700))))
+        self.assertEqual(key, "gt-123")
+        blueprint, payload = sent[0]
+        self.assertEqual((blueprint, payload["variant_ids"], payload["format"]), (71, [4011], "jpg"))
+        self.assertEqual(payload["files"], [
+            {"placement": "front", "image_url": "https://a.test/f.png",
+             "position": {"area_width": 1800, "area_height": 2400, "width": 1800, "height": 2400, "top": 0, "left": 0}},
+            {"placement": "back", "image_url": "https://a.test/b.png",
+             "position": {"area_width": 1800, "area_height": 2400, "width": 600, "height": 700, "top": 100, "left": 600}},
+        ])
+
+    def test_a_file_without_a_box_cannot_be_drawn_and_nothing_is_asked(self):
+        class Spy(MockPrintful):
+            def create_mockup_task(self, blueprint_id, payload):
+                raise AssertionError("must not be asked")
+
+        with self.assertRaises(SupplierError):
+            PrintfulSupplier(Spy()).start_mockups("71", "4011", (PrintFile("front", "https://a.test/f.png"),))
+
+    def test_a_reply_without_a_usable_job_key_is_an_error(self):
+        for junk in ({}, {"task_key": ""}, {"task_key": "../orders"}, None):
+            class Odd(MockPrintful):
+                def create_mockup_task(self, blueprint_id, payload, _junk=junk):
+                    return _junk
+
+            with self.assertRaises(SupplierError, msg=repr(junk)):
+                PrintfulSupplier(Odd()).start_mockups(
+                    "71", "4011", (PrintFile("front", "https://a.test/f.png", PrintBox(1, 1, 0, 0, 1, 1)),))
+
+    def test_a_job_key_that_is_not_plain_is_never_sent_to_printful(self):
+        class Spy(MockPrintful):
+            def get_mockup_task(self, task_key):
+                raise AssertionError("must not be asked")
+
+        for key in ("", "a b", "x&y=1", "../x", "k" * 81):
+            with self.assertRaises(SupplierError, msg=key):
+                PrintfulSupplier(Spy()).read_mockups(key)
+
+    def read(self, reply):
+        class Fixed(MockPrintful):
+            def get_mockup_task(self, task_key):
+                return reply
+
+        return PrintfulSupplier(Fixed()).read_mockups("gt-1")
+
+    def test_a_job_still_being_drawn_is_working(self):
+        for status in ("pending", "", "something new"):
+            self.assertEqual(self.read({"status": status}).state, MOCKUP_WORKING, status)
+
+    def test_a_finished_job_gives_front_then_back_and_drops_non_images(self):
+        got = self.read({"status": "completed", "mockups": [
+            {"placement": "back", "mockup_url": "https://i.test/back.jpg"},
+            {"placement": "sleeve_left", "mockup_url": "https://i.test/sleeve.jpg"},
+            {"placement": "front", "mockup_url": "https://i.test/front.jpg"},
+            {"placement": "front", "mockup_url": "https://i.test/front.jpg"},       # the same picture twice
+            {"placement": "label", "mockup_url": "http://insecure.test/x.jpg"},     # not https
+            {"placement": "x", "mockup_url": 'https://i.test/a.jpg"><script>'},     # could break out of an attribute
+            "junk",
+        ]})
+        self.assertEqual(got.state, MOCKUP_DONE)
+        self.assertEqual([(p.label, p.url) for p in got.images], [
+            ("Front", "https://i.test/front.jpg"), ("Back", "https://i.test/back.jpg"),
+            ("Sleeve left", "https://i.test/sleeve.jpg")])
+
+    def test_a_finished_job_with_no_pictures_is_a_failure_not_an_empty_success(self):
+        got = self.read({"status": "completed", "mockups": []})
+        self.assertEqual(got.state, MOCKUP_FAILED)
+        self.assertTrue(got.reason)
+
+    def test_a_failed_job_says_why(self):
+        self.assertEqual(self.read({"status": "failed", "error": "Bad file"}).reason, "Bad file")
+        self.assertEqual(self.read({"status": "failed", "error": {"message": "Too small"}}).reason, "Too small")
+        self.assertTrue(self.read({"status": "failed"}).reason)
+
+    def test_the_job_key_goes_as_a_query_parameter(self):
+        seen = []
+
+        def spy(request):
+            seen.append(request)
+            return httpx.Response(200, json={"code": 200, "result": {"status": "pending"}})
+
+        PrintfulSupplier(RealPrintful("k", transport=httpx.MockTransport(spy))).read_mockups("gt-9")
+        self.assertEqual(str(seen[0].url), "https://api.printful.com/mockup-generator/task?task_key=gt-9")
+        self.assertEqual(seen[0].method, "GET")
 
     def test_catalogue_calls_are_cached(self):
         calls = []

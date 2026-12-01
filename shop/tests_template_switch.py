@@ -67,7 +67,7 @@ class TemplateSwitchTests(TestCase):
         r = self.post(template=str(self.new.pk))
         page = self.c.get(r["Location"])
         self.assertContains(page, "Changed the shirt to Bella")
-        self.assertContains(page, "Re-send to Printful")
+        self.assertContains(page, "use the Printful button at the top")
 
     def test_saving_without_changing_it_keeps_hand_set_costs(self):
         self.post(base_cost="22.10")
@@ -110,9 +110,9 @@ class SizeBoxTests(TestCase):
     def test_tab_separated_rows_from_a_spreadsheet_parse(self):
         sizes, err = parse_sizes("S\t28\t18\nM\t29\t20")
         self.assertIsNone(err)
-        self.assertEqual(sizes, [{"label": "S", "width_in": 28, "height_in": 18},
-                                 {"label": "M", "width_in": 29, "height_in": 20}])
+        self.assertEqual(sizes, [{"label": "S", "width_in": 18, "height_in": 28},   # pasted as length, width
+                                 {"label": "M", "width_in": 20, "height_in": 29}])
 
     def test_commas_still_work(self):
-        sizes, _ = parse_sizes("M, 20, 29")
+        sizes, _ = parse_sizes("M, 29, 20")
         self.assertEqual(sizes, [{"label": "M", "width_in": 20, "height_in": 29}])

@@ -159,15 +159,31 @@ class ListingMatchSizesViewTests(ConsoleBase):
     def test_unmatched_color_reports_the_real_available_colors(self):
         listing = self.make_listing(color="Mauve")
         r = self.c.post(f"/manage/listings/{listing.pk}/match-printful-sizes/", follow=True)
+        self.assertContains(r, "no color")
         self.assertContains(r, "Black")
         self.assertContains(r, "Khaki")
         self.assertEqual(listing.sizes.exclude(printful_catalog_variant_id="").count(), 0)
+
+    def test_a_good_color_with_bad_size_names_blames_the_sizes_and_names_them(self):
+        listing = self.make_listing()
+        for size, label in zip(listing.sizes.all(), ("S\t28\t18", "M\t29\t20", "L\t30\t22")):
+            size.label = label
+            size.save()
+        r = self.c.post(f"/manage/listings/{listing.pk}/match-printful-sizes/", follow=True)
+        self.assertContains(r, "has the color \u201cKhaki\u201d, but no size in it called \u201cS 28 18\u201d")
+        self.assertNotContains(r, "no color")
+
+    def test_a_listing_with_no_sizes_says_so(self):
+        listing = self.make_listing()
+        listing.sizes.all().delete()
+        r = self.c.post(f"/manage/listings/{listing.pk}/match-printful-sizes/", follow=True)
+        self.assertContains(r, "no sizes, so there is nothing to match")
 
     def test_partial_match_reports_which_sizes_failed(self):
         listing = self.make_listing()
         ListingSize.objects.create(listing=listing, label="7XL")  # not a real Printful size
         r = self.c.post(f"/manage/listings/{listing.pk}/match-printful-sizes/", follow=True)
-        self.assertContains(r, "7XL")
+        self.assertContains(r, "no size in it called \u201c7XL\u201d")
         self.assertEqual(listing.sizes.get(label="S").printful_catalog_variant_id != "", True)
 
     def test_edit_page_prompts_to_pick_a_printful_product_first(self):

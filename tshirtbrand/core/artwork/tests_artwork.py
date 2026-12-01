@@ -57,6 +57,16 @@ class PlanLayoutTests(SimpleTestCase):
         self.assertEqual(plan_layout(50, "center", area=None).area_width, api.DEFAULT_PRINT_AREA[0])
 
 
+class PlanBoxTests(SimpleTestCase):
+    def test_a_full_size_centred_print_still_gets_its_box(self):
+        self.assertIsNone(plan_layout(100, "center"))
+        box = api.plan_box(100, "center", area=(1800, 2400), aspect=1.0)
+        self.assertEqual((box.left, box.top, box.width, box.height), (0, 300, 1800, 1800))   # square art, centred
+
+    def test_it_agrees_with_plan_layout_wherever_that_answers(self):
+        self.assertEqual(api.plan_box(40, "left", aspect=1.5), plan_layout(40, "left", aspect=1.5))
+
+
 class LayoutTests(SimpleTestCase):
     def test_round_trips_through_its_list_form(self):
         lay = Layout(1800, 2400, 1260, 0, 540, 270)

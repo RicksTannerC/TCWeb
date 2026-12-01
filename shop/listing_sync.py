@@ -41,6 +41,19 @@ def refresh_preview(listing):
     return found
 
 
+def start_mockups(listing):
+    """Ask the supplier to draw this listing's art on its shirt, front and back. Returns the job's key to
+    check later. Raises SupplierError when it can't be asked."""
+    return get_product_desk().start_mockups(listing.pk)
+
+
+def check_mockups(listing, task_key):
+    """How a mockup job stands (a neutral MockupResult); done pictures are kept on the listing."""
+    result = get_product_desk().check_mockups(listing.pk, task_key)
+    listing.refresh_from_db()
+    return result
+
+
 def refresh_sync_variants(listing):
     """Re-read this listing's product from the supplier (read-only) and store each size's real variant id.
     Returns (matched labels, unmatched labels)."""

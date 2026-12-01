@@ -21,8 +21,9 @@ from tshirtbrand.core.catalogue import api as catalogue
 def parse_sizes(text):
     """Parse the size box into the JSON stored on a template.
 
-    One size per line: "label", "label, width", or "label, width, height"
-    (inches). Returns (sizes, error); error is a message or None.
+    One size per line: "label", "label, length", or "label, length, width"
+    (inches), so a size table that lists length before width pastes as it is.
+    Length is stored as height_in. Returns (sizes, error); error is a message or None.
     """
     sizes = []
     for n, raw in enumerate(text.splitlines(), start=1):
@@ -32,12 +33,12 @@ def parse_sizes(text):
         # a size row pasted from a spreadsheet is tab-separated; treat tabs like commas
         parts = [p.strip() for p in line.replace("\t", ",").split(",")]
         if len(parts) > 3 or not parts[0]:
-            return None, f"Size line {n} (\u201c{line}\u201d): use  label, width, height  (width and height optional)."
+            return None, f"Size line {n} (\u201c{line}\u201d): use  label, length, width  (length and width optional)."
         label = parts[0]
         if len(label) > 16:
             return None, f"Size line {n}: the label is longer than 16 characters."
         entry = {"label": label}
-        for key, value in zip(("width_in", "height_in"), parts[1:]):
+        for key, value in zip(("height_in", "width_in"), parts[1:]):
             if not value:
                 continue
             try:
@@ -49,7 +50,7 @@ def parse_sizes(text):
             entry[key] = int(number) if number == number.to_integral() else float(number)
         sizes.append(entry)
     if not sizes:
-        return None, "Add at least one size (for example  M, 20, 29 )."
+        return None, "Add at least one size (for example  M, 29, 20 )."
     labels = [x["label"].lower() for x in sizes]
     if len(labels) != len(set(labels)):
         return None, "Two sizes have the same label."
@@ -60,9 +61,10 @@ def format_sizes(sizes):
     lines = []
     for s in sizes or []:
         bits = [str(s.get("label", ""))]
-        for key in ("width_in", "height_in"):
-            if s.get(key) is not None:
-                bits.append(str(s[key]))
+        # by position, so a size with a width but no length keeps its empty length slot
+        bits += ["" if s.get(key) is None else str(s[key]) for key in ("height_in", "width_in")]
+        while len(bits) > 1 and not bits[-1]:
+            bits.pop()
         lines.append(", ".join(bits))
     return "\n".join(lines)
 

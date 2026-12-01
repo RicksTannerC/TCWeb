@@ -9,7 +9,7 @@
 {% if sizes_without_ids %}
   <div class="g-banner" role="alert"><strong>Orders for this listing will fail.</strong> It is on Printful, but
     {{ sizes_without_ids|join:", " }} {% if sizes_without_ids|length == 1 %}has{% else %}have{% endif %} no Printful size id yet.
-    Press <em>Update Printful</em> below{% if listing.status == 'live' %}, and consider hiding the listing until you have{% endif %}.</div>
+    Press <em>{% if printful_changes %}Update Printful{% else %}Rebuild on Printful{% endif %}</em> below{% if listing.status == 'live' %}, and consider hiding the listing until you have{% endif %}.</div>
 {% endif %}
 
 {% if printful_changes %}
@@ -17,7 +17,7 @@
     {{ printful_changes|join:", " }} since this was sent. Use <em>Update Printful</em> below &mdash; editing here doesn't change the product on Printful.</div>
 {% elif listing.printful_sent_state_unknown %}
   <div class="g-banner is-info">This was sent to Printful before the console tracked what it was sent as. If you've
-    changed the shirt, color or placement since, use <em>Update Printful</em> below.</div>
+    changed the shirt, color or placement since, use <em>Rebuild on Printful</em> below.</div>
 {% endif %}
 
 {% if not_us_produced %}
@@ -69,6 +69,12 @@
         </span>
       </form>
     {% endif %}
+    {% if listing.template.printful_blueprint_id or is_mock %}
+      <details class="c-fold" id="printful-mockups"{% if listing.mockup_images %} open{% endif %}>
+        <summary>Mockups: front and back{% if listing.mockups_out_of_date %} <span class="g-tag is-wait">out of date</span>{% endif %}</summary>
+        {% include "shop/manage/_mockup_panel.html" with listing=listing %}
+      </details>
+    {% endif %}
     {% if listing.is_connected %}
       <details class="c-fold" id="printful-preview"{% if listing.preview_images or waiting %} open{% endif %}>
         <summary>How it looks on Printful</summary>
@@ -112,7 +118,7 @@
           <select class="g-input" id="template" name="template">
             {% for t in template_choices %}<option value="{{ t.pk }}" {% if t.pk == listing.template_id %}selected{% endif %}>{{ t.name }}{% if t.printful_blueprint_name %} &mdash; {{ t.printful_blueprint_name }}{% endif %}</option>{% endfor %}
           </select>
-          <span class="g-muted g-small">Changing it picks a different Printful product. Save, choose its color, then Update Printful. Costs reset to the template's estimates. New templates are made on the
+          <span class="g-muted g-small">Changing it picks a different Printful product. Save, choose its color, then use the Printful button at the top. Costs reset to the template's estimates. New templates are made on the
             <a href="{% url 'shop:manage_catalogue_setup' %}#templates">Catalogue setup page</a>.</span></div>
         <div class="g-field"><label for="color">Color</label>
           {% if color_options %}
@@ -226,6 +232,10 @@
 
   <details class="c-fold" id="artwork">
     <summary>Artwork</summary>
+    <div class="g-well c-stack c-print">
+      <strong>{{ listing.effective_print_placement|title }} <span class="g-muted g-small">main print &middot; {{ listing.print_scale_pct }}% &middot; {{ listing.get_print_position_display|lower }}</span></strong>
+      {% include "shop/manage/_artwork_thumb.html" with design=listing.design what="the main print" %}
+    </div>
     <p class="g-muted">The main print's file:
       {% if listing.design.artwork %}<a href="{% url 'shop:manage_design_artwork' listing.design.pk %}" target="_blank" rel="noopener">view current</a>{% else %}none yet{% endif %}.
       Replacing it keeps the size and position above.
@@ -251,6 +261,7 @@
     {% for p in prints %}
       <div class="g-well c-stack c-print">
         <strong>{{ p.get_placement_display }}</strong>
+        {% include "shop/manage/_artwork_thumb.html" with design=p.design|default:listing.design what="this print" %}
         <span class="g-muted g-small">{% if p.design %}<a href="{% url 'shop:manage_design_artwork' p.design.pk %}" target="_blank" rel="noopener">{{ p.design.title }}</a>{% else %}same artwork as the main print{% endif %}</span>
         <form method="post" action="{% url 'shop:manage_listing_print_update' listing.pk p.pk %}" class="g-row">
           {% csrf_token %}

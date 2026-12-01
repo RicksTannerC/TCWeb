@@ -100,6 +100,21 @@ class ProductRecord:
     previews: tuple = ()   # Preview, at most 6, https only
 
 
+# The state of a mockup job: it is drawn by the supplier a little while after it is asked for.
+MOCKUP_WORKING = "working"
+MOCKUP_DONE = "done"
+MOCKUP_FAILED = "failed"
+
+
+@dataclass(frozen=True)
+class MockupResult:
+    """How a mockup job stands. `images` (Preview, front first, https only) is filled once it is done; `reason`
+    says why it failed."""
+    state: str
+    images: tuple = ()
+    reason: str = ""
+
+
 # ------------------------------------------------------------------ orders
 
 @dataclass(frozen=True)

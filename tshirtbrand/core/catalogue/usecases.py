@@ -1,7 +1,7 @@
 """What the business does to keep a listing and its product at the print supplier in step: send it, and read its
 previews and sizes back. The listing store and the supplier are handed in."""
 
-from tshirtbrand.core.fulfilment.api import ProductSpec, SupplierError, VariantSpec
+from tshirtbrand.core.fulfilment.api import MOCKUP_DONE, ProductSpec, SupplierError, VariantSpec
 
 from .model import (
     label_of_variant, match_product_variants, next_version, product_external_id, product_name, variant_external_id,
@@ -55,6 +55,38 @@ class ProductDesk:
                 pass
         self.listings.mark_sent(listing_id, "hidden" if listing.status == "draft" else listing.status)
         return record
+
+    def start_mockups(self, listing_id):
+        """Ask the supplier to draw the listing's art on its shirt, front and back. Needs no product at the
+        supplier, so it works before a first send. The blank is matched afresh (a catalogue read) so a color
+        changed since the sizes were last matched is not drawn in the old one. Returns the job's key."""
+        listing = self.listings.listing(listing_id)
+        if not listing.catalog_id:
+            raise SupplierError("This listing's template has no Printful product chosen yet.")
+        files = self.listings.mockup_files(listing_id)
+        if not files:
+            raise SupplierError("This listing has no artwork to draw yet.")
+        if not listing.sizes:
+            raise SupplierError("This listing has no sizes, so there is no shirt to draw on.")
+        if not listing.color:
+            raise SupplierError("Pick the listing's color and save before drawing mockups.")
+        match = self.supplier.match_sizes(listing.catalog_id, listing.color, [s.label for s in listing.sizes])
+        blank = next(iter(match.matches.values()), "")
+        if not blank:
+            if listing.color.lower() not in (c.lower() for c in match.available_colors):
+                raise SupplierError(f"Printful has no color “{listing.color}” on this shirt, so there is nothing to "
+                                    "draw on. Pick another color, save, and try again.")
+            raise SupplierError("None of this listing's sizes is one Printful has on this shirt (it uses names like "
+                                "S, M, L, XL and 2XL), so there is nothing to draw on. Correct the sizes on the "
+                                "template and create the listing again.")
+        return self.supplier.start_mockups(listing.catalog_id, blank, files)
+
+    def check_mockups(self, listing_id, task_key):
+        """How a mockup job stands (read-only). Once it is done the pictures are kept on the listing."""
+        result = self.supplier.read_mockups(task_key)
+        if result.state == MOCKUP_DONE:
+            self.listings.store_mockups(listing_id, result.images)
+        return result
 
     def refresh_preview(self, listing_id):
         """Re-read the product from the supplier (read-only) and keep its preview images. Returns how many."""

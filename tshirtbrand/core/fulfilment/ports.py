@@ -5,7 +5,7 @@ plugged in by writing an adapter that satisfies `Supplier` and passes the contra
 from typing import Protocol
 
 from .model import (
-    CatalogProduct, ColorOption, OrderRequest, PrintArea, ProductRecord, ProductSpec, SizeMatch,
+    CatalogProduct, ColorOption, MockupResult, OrderRequest, PrintArea, ProductRecord, ProductSpec, SizeMatch,
     SubmittedOrder, SupplierEvent,
 )
 
@@ -33,6 +33,13 @@ class Supplier(Protocol):
     # --- products ---
     def create_product(self, spec: ProductSpec, color: str = "") -> ProductRecord: ...
     def get_product(self, product_id: str, color: str = "") -> ProductRecord: ...
+
+    # --- mockups: the art drawn on a blank, front and back. Needs no product at the supplier. ---
+    def start_mockups(self, catalog_id: str, catalog_variant_id: str, files: tuple) -> str:
+        """Ask for `files` (PrintFile, each with its box set) to be drawn on one blank (a size in a colour).
+        Returns a key to read the result with. Raises SupplierError when it can't be asked."""
+    def read_mockups(self, task_key: str) -> MockupResult:
+        """How a job started by start_mockups stands. Read-only."""
 
     # --- orders ---
     def submit_order(self, order: OrderRequest) -> SubmittedOrder: ...

@@ -13,6 +13,14 @@ class ListingRepository(Protocol):
         """The listing's print areas (main first) as neutral PrintFiles, each with its own freshly made
         artwork link: links are short-lived, so this is called right before they are used."""
 
+    def mockup_files(self, listing_id: int) -> tuple:
+        """Like print_files, but every file carries the box it sits in on its print area (a mockup is drawn from
+        the box, so even a full-size centred print needs one). Freshly signed links, as for print_files."""
+
+    def store_mockups(self, listing_id: int, mockups: tuple) -> None:
+        """Keep the supplier's mockups (Preview values), when they were drawn and what the listing looked like
+        then, so a later change shows them as out of date."""
+
     def set_product(self, listing_id: int, product_id: str) -> None: ...
 
     def clear_variant_ids(self, listing_id: int) -> None:

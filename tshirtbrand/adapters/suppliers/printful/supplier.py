@@ -9,8 +9,9 @@ from decimal import Decimal, InvalidOperation
 from urllib.parse import urlsplit
 
 from tshirtbrand.core.fulfilment.api import (
-    CatalogProduct, ColorOption, EventKind, OrderRequest, PrintArea, Preview, ProductRecord, ProductSpec,
-    ProductVariant, SizeMatch, SubmittedOrder, SupplierError, SupplierEvent,
+    MOCKUP_DONE, MOCKUP_FAILED, MOCKUP_WORKING, CatalogProduct, ColorOption, EventKind, MockupResult, OrderRequest,
+    PrintArea, Preview, ProductRecord, ProductSpec, ProductVariant, SizeMatch, SubmittedOrder, SupplierError,
+    SupplierEvent,
 )
 
 CACHE_SECONDS = 60 * 60  # Printful's blank catalog barely changes; avoid refetching it on every search
@@ -21,6 +22,7 @@ WEBHOOK_TYPES = [
 ]
 
 _HEX_RE = re.compile(r"#?([0-9a-fA-F]{6})")
+_TASK_KEY = re.compile(r"[A-Za-z0-9_-]{1,80}")   # a mockup job's key goes back into a request: only plain characters
 
 
 class _DictCache:
@@ -174,6 +176,53 @@ class PrintfulSupplier:
 
     def get_product(self, product_id, color=""):
         return _record(self._client.get_sync_product(product_id), color)
+
+    # ----------------------------------------------------------- mockups
+
+    def start_mockups(self, catalog_id, catalog_variant_id, files):
+        """Ask Printful's mockup generator to draw the art on one blank. Unlike a store product, the generator
+        does honour each file's position, so every file must carry its box."""
+        if not (catalog_id and catalog_variant_id and files):
+            raise SupplierError("Printful needs a product, a color and some artwork to draw a mockup.")
+        if any(f.box is None for f in files):
+            raise SupplierError("A mockup needs to know where each print sits.")
+        payload = {
+            "variant_ids": [int(catalog_variant_id)],
+            "format": "jpg",
+            "files": [{"placement": f.placement, "image_url": f.url, "position": _file(f)["position"]} for f in files],
+        }
+        result = self._client.create_mockup_task(
+            int(catalog_id) if str(catalog_id).isdigit() else catalog_id, payload)
+        key = str(result.get("task_key") or "") if isinstance(result, dict) else ""
+        if not _TASK_KEY.fullmatch(key):
+            raise SupplierError("Printful didn't start drawing the mockups.")
+        return key
+
+    def read_mockups(self, task_key):
+        if not _TASK_KEY.fullmatch(str(task_key or "")):
+            raise SupplierError("That isn't a Printful mockup job.")
+        result = self._client.get_mockup_task(task_key)
+        if not isinstance(result, dict):
+            raise SupplierError("Printful sent an unreadable mockup reply.")
+        status = str(result.get("status") or "").lower()
+        if status == "failed":
+            reason = result.get("error")
+            reason = reason.get("message") if isinstance(reason, dict) else reason
+            return MockupResult(MOCKUP_FAILED, reason=str(reason or "Printful couldn't draw the mockups.")[:300])
+        if status != "completed":
+            return MockupResult(MOCKUP_WORKING)
+        images = []
+        for m in result.get("mockups") or []:
+            if not isinstance(m, dict):
+                continue
+            url = _clean_image_url(m.get("mockup_url"))
+            if url and url not in {i.url for i in images}:
+                placement = str(m.get("placement") or "")
+                images.append(Preview(placement.replace("_", " ").strip().capitalize() or "Mockup", url))
+        images.sort(key=lambda i: (i.label != "Front", i.label != "Back"))   # front, then back, then the rest
+        if not images:
+            return MockupResult(MOCKUP_FAILED, reason="Printful finished but sent no pictures.")
+        return MockupResult(MOCKUP_DONE, tuple(images[:6]))
 
     # ----------------------------------------------------------- orders
 
